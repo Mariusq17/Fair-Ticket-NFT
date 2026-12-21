@@ -224,5 +224,5 @@ Proiectul are scop educațional, nu a fost auditat și nu trebuie folosit cu fon
 
 Proiect individual realizat pentru cursul de Blockchain.
 
-- **Nume:** _de completat_
-- **Grupa:** _de completat_
+- **Nume:** Ignat Marius Florentin
+- **Grupa:** 351

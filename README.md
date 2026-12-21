@@ -64,10 +64,11 @@ Gestionează evenimentele, vânzarea, revânzarea, validarea, anularea și soldu
 | `getEvent` | `external view` | returnează detaliile evenimentului |
 | `maxResalePrice` | `public pure` | calculează prețul maxim de revânzare |
 | `_credit` | `internal` | actualizează soldul unui utilizator |
+| `_recoverSigner` | `private view` | reconstituie mesajul de check-in și află adresa care l-a semnat |
 
 ### `TicketNFT.sol`
 
-Contract ERC-721 bazat pe OpenZeppelin. Doar `TicketPlatform` poate emite și transfera bilete. Transferurile directe între utilizatori sunt blocate, altfel limita de preț ar putea fi ocolită.
+Contract ERC-721 bazat pe OpenZeppelin, care implementează interfața `ITicketNFT`. Doar `TicketPlatform` poate emite și transfera bilete. Transferurile directe între utilizatori sunt blocate, altfel limita de preț ar putea fi ocolită. Fiecare bilet are un `tokenURI` de forma `ipfs://<CID>`, care indică metadatele evenimentului.
 
 ## Reguli de funcționare
 
@@ -79,21 +80,22 @@ Contract ERC-721 bazat pe OpenZeppelin. Doar `TicketPlatform` poate emite și tr
 
 ## Verificarea la intrare
 
-1. Participantul semnează cu MetaMask un mesaj EIP-712 care conține ID-ul biletului și un termen de expirare.
+1. Participantul semnează cu MetaMask (`signMessage`) un mesaj care conține adresa contractului, ID-ul biletului și un termen de expirare.
 2. Organizatorul trimite semnătura către funcția `checkIn`.
-3. Contractul verifică dacă semnatarul este deținătorul biletului și dacă semnătura nu a expirat.
-4. Biletul este marcat ca folosit.
+3. Contractul reconstituie mesajul, află semnatarul cu `ECDSA.recover` (OpenZeppelin) și verifică dacă acesta este deținătorul biletului și dacă semnătura nu a expirat.
+4. Biletul este marcat ca folosit, deci aceeași semnătură nu poate fi folosită a doua oară.
 
 ## Tehnologii
 
 | Componentă | Tehnologie |
 |---|---|
 | Smart contracte | Solidity, OpenZeppelin |
-| Dezvoltare și testare | Hardhat |
+| Dezvoltare, testare și deploy | Foundry (`forge`, `cast`, `anvil`) |
+| Analiză statică | Slither |
 | Frontend | React, Vite |
-| Interacțiune blockchain | ethers.js, MetaMask |
+| Interacțiune blockchain | ethers.js v6, MetaMask |
 | Stocare metadate | IPFS |
-| Rețele | Hardhat local, Sepolia |
+| Rețele | `anvil` (local), Sepolia (prin Infura) |
 
 ## Acoperirea cerințelor
 
@@ -101,50 +103,53 @@ Contract ERC-721 bazat pe OpenZeppelin. Doar `TicketPlatform` poate emite și tr
 
 | Cerință | Implementare |
 |---|---|
-| Tipuri specifice Solidity | `mapping` pentru evenimente, listări și solduri; `address` pentru participanți |
+| Tipuri specifice Solidity | `mapping` pentru evenimente, listări și solduri; `address` pentru participanți; `struct`, `enum` |
 | Events | `EventCreated`, `TicketSold`, `TicketListed`, `TicketResold`, `TicketUsed`, `EventCancelled`, `Withdrawal` |
 | Modifiers | `onlyOrganizer`, `onlyTicketOwner`, `eventActive` |
-| Tipuri de funcții | `external`, `public`, `internal`, `view`, `pure`, `payable` |
+| Tipuri de funcții | `external`, `public`, `internal`, `private`, `view`, `pure`, `payable` |
 | Transfer de ETH | cumpărare, revânzare, retragere |
-| Interacțiune între contracte | `TicketPlatform` apelează `TicketNFT` |
-| Deploy | rețea locală Hardhat și Sepolia |
-| Librării | OpenZeppelin |
+| Interacțiune între contracte | `TicketPlatform` apelează `TicketNFT` prin interfața `ITicketNFT` |
+| Deploy | rețeaua locală `anvil` și Sepolia, cu `forge script` |
+| Librării | OpenZeppelin (`ERC721`, `ECDSA`, `ReentrancyGuard`) |
 | Standard ERC | ERC-721 |
-| OOP și pattern-uri | interfețe, moștenire, Withdrawal Pattern |
-| Teste | Hardhat |
+| OOP și pattern-uri | interfețe, moștenire, Withdrawal Pattern, Checks-Effects-Interactions |
+| Teste | Foundry: teste unitare, fuzz și invarianți |
 | Stocare descentralizată | IPFS |
 
 ### Partea 2: aplicația web3
 
 | Cerință | Implementare |
 |---|---|
-| Conectare la un Web3 Provider | MetaMask prin ethers.js |
+| Conectare la un Web3 Provider | MetaMask prin `ethers.BrowserProvider` |
 | Informații despre cont | adresă și balanță |
-| Inițierea tranzacțiilor | creare, cumpărare, revânzare, retragere |
-| Tratarea events | actualizarea interfeței la evenimentele emise de contracte |
-| Analiza costului de gas | estimare înainte de trimitere și limită de gas |
-| Controlul tranzacțiilor | stări: în așteptare, confirmată, respinsă, eșuată |
+| Inițierea tranzacțiilor | creare, cumpărare, revânzare, retragere, prin `ethers.Contract` |
+| Tratarea events | actualizarea interfeței la evenimentele emise de contracte (`contract.on`, Observer Pattern) |
+| Analiza costului de gas | `estimateGas` înainte de trimitere, costul estimat în ETH și `gasLimit` fixat |
+| Controlul tranzacțiilor | stări: în așteptare, confirmată, respinsă, eșuată; tratarea erorilor contractului |
 
 ## Structura planificată
 
 ```text
-fair-ticket/
-├── contracts/
-│   ├── interfaces/
-│   │   └── ITicketNFT.sol
-│   ├── TicketNFT.sol
-│   └── TicketPlatform.sol
-├── scripts/
-│   └── deploy.js
-├── test/
-│   └── TicketPlatform.test.js
-├── frontend/
+Fair-Ticket-NFT/
+├── contracts/                  # proiect Foundry
+│   ├── src/
+│   │   ├── interfaces/
+│   │   │   └── ITicketNFT.sol
+│   │   ├── TicketNFT.sol
+│   │   └── TicketPlatform.sol
+│   ├── script/
+│   │   └── Deploy.s.sol
+│   ├── test/
+│   │   ├── TicketNFT.t.sol
+│   │   └── TicketPlatform.t.sol
+│   ├── lib/                    # forge-std, openzeppelin-contracts
+│   ├── .env.example
+│   └── foundry.toml
+├── frontend/                   # React + Vite + ethers.js
 │   ├── src/
 │   └── package.json
-├── .env.example
+├── metadata/                   # metadate JSON pentru IPFS
 ├── .gitignore
-├── hardhat.config.js
-├── package.json
 └── README.md
 ```
 
@@ -152,24 +157,27 @@ fair-ticket/
 
 Comenzile vor funcționa după adăugarea codului în repository.
 
-**Cerințe:** Node.js (versiune LTS), Git și extensia MetaMask.
+**Cerințe:** [Foundry](https://getfoundry.sh/), Node.js (versiune LTS), Git și extensia MetaMask.
 
 ```bash
-npm install
-npx hardhat compile
-npx hardhat test
+cd contracts
+forge install
+forge build
+forge test
 ```
 
 Pornește rețeaua locală:
 
 ```bash
-npx hardhat node
+anvil
 ```
 
-Într-un alt terminal, publică contractele:
+Într-un alt terminal, publică contractele cu unul dintre conturile de test afișate de `anvil`:
 
 ```bash
-npx hardhat run scripts/deploy.js --network localhost
+cd contracts
+forge script script/Deploy.s.sol --rpc-url http://127.0.0.1:8545 \
+  --private-key <CHEIE_CONT_ANVIL> --broadcast
 ```
 
 Pornește frontend-ul:
@@ -180,29 +188,52 @@ npm install
 npm run dev
 ```
 
-În MetaMask, adaugă rețeaua locală cu RPC `http://127.0.0.1:8545` și Chain ID `31337`, apoi importă unul dintre conturile de test afișate de Hardhat.
+În MetaMask, adaugă rețeaua locală cu RPC `http://127.0.0.1:8545` și Chain ID `31337`, apoi importă unul dintre conturile de test afișate de `anvil`. Aceste conturi sunt publice și se folosesc doar local.
 
 ### Deploy pe Sepolia
 
-Creează un fișier `.env` pornind de la `.env.example`:
+Cheia contului de test este păstrată într-un keystore Foundry criptat, nu în fișiere text:
+
+```bash
+cast wallet import sepolia-dev --interactive
+```
+
+Creează fișierul `contracts/.env` pornind de la `.env.example`:
 
 ```env
-SEPOLIA_RPC_URL=
-PRIVATE_KEY=
+SEPOLIA_RPC_URL=https://sepolia.infura.io/v3/<API_KEY>
 ```
 
 ```bash
-npx hardhat run scripts/deploy.js --network sepolia
+cd contracts
+source .env
+forge script script/Deploy.s.sol --rpc-url $SEPOLIA_RPC_URL \
+  --account sepolia-dev --broadcast
 ```
 
 Folosește un cont creat special pentru teste. Fișierul `.env` nu trebuie urcat pe GitHub.
+
+## Testare și verificare
+
+```bash
+cd contracts
+forge test -vv            # teste unitare, fuzz și invarianți
+forge test --gas-report   # costul de gas al fiecărei funcții
+forge coverage            # acoperirea codului de către teste
+slither .                 # analiză statică
+```
+
+Proprietăți verificate:
+- prețul de revânzare nu depășește niciodată 110% din prețul inițial (fuzz);
+- soldul contractului acoperă întotdeauna suma soldurilor de retras (invariant);
+- un atac de reentrancy asupra funcției `withdraw` eșuează.
 
 ## Securitate
 
 - **Reentrancy:** `ReentrancyGuard` și ordinea Checks-Effects-Interactions.
 - **Plăți:** Withdrawal Pattern, fără trimiteri automate către mai mulți utilizatori.
 - **Acces:** funcțiile sensibile sunt protejate prin modifiers.
-- **Semnături:** EIP-712, cu termen de expirare și bilet de unică folosință.
+- **Semnături:** `ECDSA.recover` din OpenZeppelin, care respinge semnăturile maleabile; mesajul include adresa contractului și un termen de expirare, iar biletul este de unică folosință.
 
 Proiectul are scop educațional, nu a fost auditat și nu trebuie folosit cu fonduri reale.
 
